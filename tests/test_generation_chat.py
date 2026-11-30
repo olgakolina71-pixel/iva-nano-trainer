@@ -119,9 +119,9 @@ class GenerationTests(unittest.TestCase):
                 return [999 if char == "§" else ord(char) for char in text]
 
         text = (
-            "### Пользователь:\\nВопрос\\n### IVA:\\nОтвет без неизвестных токенов"
-            "\\n\\n"
-            "### Пользователь:\\nВопрос со знаком §\\n### IVA:\\nОтвет со знаком §"
+            "### Пользователь:\nВопрос\n### IVA:\nОтвет без неизвестных токенов"
+            "\n\n"
+            "### Пользователь:\nВопрос со знаком §\n### IVA:\nОтвет со знаком §"
         )
         token_ids, labels = encode_training_texts(
             [text], UnknownTokenizer(), assistant_only=True
