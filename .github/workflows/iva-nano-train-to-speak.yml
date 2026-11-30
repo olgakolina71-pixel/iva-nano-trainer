@@ -1,0 +1,183 @@
+name: IVA Nano — train to speak (continued pretraining + speech evaluation)
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_run_id:
+        description: "Actions run containing the latest compatible IVA Nano checkpoint and tokenizer"
+        required: true
+        default: "44093760271"
+        type: string
+      corpus_run_id:
+        description: "Actions run containing the screened Russian corpus artifact"
+        required: true
+        default: "43902555939"
+        type: string
+      steps:
+        description: "Additional CPU optimizer steps (2250 recommended; maximum 5000)"
+        required: true
+        default: "2250"
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: iva-nano-speaking-pretraining
+  cancel-in-progress: false
+
+jobs:
+  continue-pretraining:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install training dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Download compatible base checkpoint and tokenizer
+        uses: actions/download-artifact@v4
+        with:
+          name: iva-nano-first-training-checkpoint
+          run-id: ${{ inputs.base_run_id }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          path: .
+
+      - name: Download screened corpus artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: iva-classic-screened-candidate-pending-review
+          run-id: ${{ inputs.corpus_run_id }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          path: candidate-artifact
+
+      - name: Verify checkpoint, tokenizer and corpus
+        run: |
+          set -euo pipefail
+          test -s checkpoints/artifacts/iva_nano_40m_checkpoint.pt
+          test -s checkpoints/iva_tokenizer.model
+          test -s candidate-artifact/cleaned/ru_classic_candidate.txt
+          python audit_tokenizer.py --tokenizer checkpoints/iva_tokenizer.model --output reports/tokenizer-audit-before-training.json
+
+      - name: Prepare reviewed corpus manifest and reusable token cache
+        run: |
+          set -euo pipefail
+          mkdir -p data/raw/approved data/cache reports
+          cp candidate-artifact/cleaned/ru_classic_candidate.txt data/raw/approved/ru_classic_candidate.txt
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          manifest = {
+              "schema_version": 1,
+              "generated_by": "IVA Nano train-to-speak workflow",
+              "training_enabled": True,
+              "datasets": [{
+                  "id": "ru_classic_cc0_screened",
+                  "path": "data/raw/approved/ru_classic_candidate.txt",
+                  "license": "CC0-1.0 (declared by dataset card; project approval recorded)",
+                  "attribution": "Imperius/ru-classic — https://huggingface.co/datasets/Imperius/ru-classic",
+                  "source_url": "https://huggingface.co/datasets/Imperius/ru-classic",
+                  "use": "training",
+                  "rights_status": "reviewed_approved",
+                  "review_status": "project_owner_accepted_dataset_card_cc0_declaration"
+              }]
+          }
+          Path("data/approved_manifest.json").write_text(
+              json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+          )
+          PY
+          python scripts/prepare_training_cache.py \
+            --text data/raw/approved/ru_classic_candidate.txt \
+            --tokenizer checkpoints/iva_tokenizer.model \
+            --tokens data/cache/iva_tokens.u16 \
+            --vocab-size 24000 \
+            --report reports/token-cache.json
+
+      - name: Configure a real continuation run
+        env:
+          IVA_STEPS: ${{ inputs.steps }}
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import yaml
+          steps = int(os.environ["IVA_STEPS"])
+          if not 1 <= steps <= 5000:
+              raise SystemExit("steps must be between 1 and 5000")
+          cfg = yaml.safe_load(Path("configs/iva_nano_40m.yaml").read_text(encoding="utf-8"))
+          train = cfg["training"]
+          train["max_steps"] = steps
+          train["batch_size"] = 1
+          train["gradient_accumulation_steps"] = 1
+          train["learning_rate"] = 0.0001
+          train["min_learning_rate"] = 0.00001
+          train["warmup_steps"] = 100
+          train["eval_interval"] = 250
+          train["save_interval"] = 250
+          train["num_workers"] = 0
+          train["device"] = "cpu"
+          Path("/tmp/iva_nano_speaking.yaml").write_text(
+              yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False), encoding="utf-8"
+          )
+          print(f"Configured {steps} additional optimizer steps.")
+          PY
+
+      - name: Continue next-token language-model training
+        env:
+          OMP_NUM_THREADS: "2"
+          MKL_NUM_THREADS: "2"
+        run: |
+          set -euo pipefail
+          python train.py \
+            --config /tmp/iva_nano_speaking.yaml \
+            --data-dir data/raw/approved \
+            --manifest data/approved_manifest.json \
+            --out-dir checkpoints \
+            --tokenizer-path checkpoints/iva_tokenizer.model \
+            --token-ids data/cache/iva_tokens.u16 \
+            --resume checkpoints/artifacts/iva_nano_40m_checkpoint.pt \
+            --additional-steps 2>&1 | tee reports/pretraining.log
+
+      - name: Generate actual IVA answers to unseen conversational prompts
+        if: always() && hashFiles('checkpoints/artifacts/iva_nano_40m_checkpoint.pt') != ''
+        run: |
+          python scripts/evaluate_speech.py \
+            --checkpoint checkpoints/artifacts/iva_nano_40m_checkpoint.pt \
+            --tokenizer checkpoints/iva_tokenizer.model \
+            --output reports/speech-evaluation.json \
+            --device cpu 2>&1 | tee reports/speech-evaluation.log
+
+      - name: Publish run summary
+        if: always()
+        run: |
+          {
+            echo "## IVA Nano — continued pretraining"
+            echo
+            if [ -f reports/token-cache.json ]; then cat reports/token-cache.json; fi
+            echo
+            if [ -f reports/speech-evaluation.json ]; then cat reports/speech-evaluation.json; fi
+            echo
+            if [ -f reports/pretraining.log ]; then tail -n 40 reports/pretraining.log; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload checkpoint, tokenizer and reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iva-nano-speaking-pretrain-${{ github.run_number }}
+          path: |
+            checkpoints/
+            reports/
+          retention-days: 30
+          if-no-files-found: warn
