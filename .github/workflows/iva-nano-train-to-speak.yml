@@ -152,6 +152,7 @@ jobs:
       - name: Generate actual IVA answers to unseen conversational prompts
         if: always() && hashFiles('checkpoints/artifacts/iva_nano_40m_checkpoint.pt') != ''
         run: |
+          set -euo pipefail
           python scripts/evaluate_speech.py \
             --checkpoint checkpoints/artifacts/iva_nano_40m_checkpoint.pt \
             --tokenizer checkpoints/iva_tokenizer.model \
@@ -177,7 +178,8 @@ jobs:
         with:
           name: iva-nano-speaking-pretrain-${{ github.run_number }}
           path: |
-            checkpoints/
+            checkpoints/artifacts/iva_nano_40m_checkpoint.pt
+            checkpoints/iva_tokenizer.model
             reports/
           retention-days: 30
           if-no-files-found: warn
