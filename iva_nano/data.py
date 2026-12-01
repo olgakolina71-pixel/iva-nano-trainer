@@ -140,16 +140,21 @@ def encode_training_texts(texts, tokenizer, assistant_only=False):
             answer_ids = tokenizer.encode(assistant_text, out_type=int)
             if not prompt_ids or not answer_ids:
                 continue
-            # Never teach the assistant to emit SentencePiece's <unk> token.
-            # In particular, synthetic SFT examples may contain symbols that
-            # were absent from the fixed pretraining tokenizer vocabulary.
+            # Unknown tokens may occur in prompts or answers when the fixed
+            # pretraining vocabulary does not cover a character or symbol.
+            # Keep them as context, but mask unknown answer positions so the
+            # model is never trained to predict SentencePiece's <unk> token.
             unk_id = tokenizer.unk_id() if hasattr(tokenizer, "unk_id") else -1
-            if unk_id >= 0 and (unk_id in prompt_ids or unk_id in answer_ids):
-                continue
             token_ids.extend(prompt_ids)
             labels.extend([-100] * len(prompt_ids))
             token_ids.extend(answer_ids)
-            labels.extend(answer_ids)
+            if unk_id >= 0:
+                labels.extend([-100 if token_id == unk_id else token_id for token_id in answer_ids])
+            else:
+                labels.extend(answer_ids)
+            # EOS remains a valid supervised target even if an answer contains
+            # unknown symbols; the minimum-token guard in train_lora.py checks
+            # that enough non-masked response tokens exist overall.
             token_ids.append(eos_id)
             labels.append(eos_id)
             examples += 1
