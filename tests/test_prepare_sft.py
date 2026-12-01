@@ -13,7 +13,7 @@ class PrepareSFTTests(unittest.TestCase):
             source_root = root / "data" / "raw" / "hf"
             source_root.mkdir(parents=True)
             source = source_root / "dialogues.txt"
-            source.write_text("### Пользователь:\\nПривет\\n### IVA:\\nЗдравствуйте\\n", encoding="utf-8")
+            source.write_text("### Пользователь:\nПривет\\n### IVA:\\nЗдравствуйте\\n", encoding="utf-8")
             manifest = root / "hf_manifest.json"
             manifest.write_text(json.dumps({"datasets": [{
                 "id": "dialogues",
