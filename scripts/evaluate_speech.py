@@ -1,17 +1,23 @@
 """Run deterministic, human-readable speech probes against an IVA Nano checkpoint."""
 import argparse
+import importlib.util
 import json
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT))
+
+# Load the repository's generation module by absolute file path. This avoids
+# runner-dependent import resolution when this script is launched from scripts/.
+spec = importlib.util.spec_from_file_location("iva_generate", ROOT / "generate.py")
+generation_module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(generation_module)
+generate = generation_module.generate
 
 import sentencepiece as spm
 import torch
 
-from generate import generate
 from iva_nano.model import IVANano
 from iva_nano.hf_compat import audit_sentencepiece_tokenizer
 
@@ -56,7 +62,7 @@ def main():
 
     results = []
     for prompt in PROMPTS:
-        formatted = f"### Пользователь:\n{prompt}\n### IVA:\n"
+        formatted = f"### Пользователь:\\n{prompt}\\n### IVA:\\n"
         stats = {}
         answer = generate(
             model, tokenizer, formatted, device,
