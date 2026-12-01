@@ -79,9 +79,9 @@ jobs:
           path = Path("data/raw/approved/iva_synthetic_batch02.txt")
           text = path.read_text(encoding="utf-8")
           pattern = re.compile(
-              r"(?m)^\\s*### Пользователь:\\s*\\r?\\n(.*?)"
-              r"^\\s*### IVA:\\s*\\r?\\n(.*?)"
-              r"(?=^\\s*### Пользователь:|\\Z)",
+              r"(?m)^\s*### Пользователь:\s*\r?\n(.*?)"
+              r"^\s*### IVA:\s*\r?\n(.*?)"
+              r"(?=^\s*### Пользователь:|\Z)",
               re.DOTALL,
           )
           pairs = [(u.strip(), a.strip()) for u, a in pattern.findall(text)]
