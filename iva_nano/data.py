@@ -7,8 +7,11 @@ import torch
 from torch.utils.data import Dataset
 
 
+# Parse markers at line starts, while allowing blank lines within user/assistant text.
 SFT_TURN = re.compile(
-    r"### Пользователь:\s*\n(.*?)\n### IVA:\s*\n(.*?)(?=\n### Пользователь:\s*\n|$)",
+    r"(?m)^\s*### Пользователь:\s*\r?\n(.*?)"
+    r"^\s*### IVA:\s*\r?\n(.*?)"
+    r"(?=^\s*### Пользователь:|\Z)",
     re.DOTALL,
 )
 
@@ -110,31 +113,31 @@ def encode_training_texts(texts, tokenizer, assistant_only=False):
 
     examples = 0
     for source_text in texts:
-        documents = re.split(r"\n\s*\n", source_text)
-        for document in documents:
-            for match in SFT_TURN.finditer(document.strip()):
-                user_text = match.group(1).strip()
-                assistant_text = match.group(2).strip()
-                if not user_text or not assistant_text:
-                    continue
-                prompt = f"### Пользователь:\n{user_text}\n### IVA:\n"
-                prompt_ids = tokenizer.encode(prompt, out_type=int)
-                answer_ids = tokenizer.encode(assistant_text, out_type=int)
-                if not prompt_ids or not answer_ids:
-                    continue
-                # Never teach the assistant to emit SentencePiece's <unk> token.
-                # In particular, synthetic SFT examples may contain symbols that
-                # were absent from the fixed pretraining tokenizer vocabulary.
-                unk_id = tokenizer.unk_id() if hasattr(tokenizer, "unk_id") else -1
-                if unk_id >= 0 and (unk_id in prompt_ids or unk_id in answer_ids):
-                    continue
-                token_ids.extend(prompt_ids)
-                labels.extend([-100] * len(prompt_ids))
-                token_ids.extend(answer_ids)
-                labels.extend(answer_ids)
-                token_ids.append(eos_id)
-                labels.append(eos_id)
-                examples += 1
+        # Parse pairs over the full text; blank lines are valid inside either
+        # side of a conversation and must not be treated as record boundaries.
+        for match in SFT_TURN.finditer(source_text):
+            user_text = match.group(1).strip()
+            assistant_text = match.group(2).strip()
+            if not user_text or not assistant_text:
+                continue
+            prompt = f"### Пользователь:\n{user_text}\n### IVA:\n"
+            prompt_ids = tokenizer.encode(prompt, out_type=int)
+            answer_ids = tokenizer.encode(assistant_text, out_type=int)
+            if not prompt_ids or not answer_ids:
+                continue
+            # Never teach the assistant to emit SentencePiece's <unk> token.
+            # In particular, synthetic SFT examples may contain symbols that
+            # were absent from the fixed pretraining tokenizer vocabulary.
+            unk_id = tokenizer.unk_id() if hasattr(tokenizer, "unk_id") else -1
+            if unk_id >= 0 and (unk_id in prompt_ids or unk_id in answer_ids):
+                continue
+            token_ids.extend(prompt_ids)
+            labels.extend([-100] * len(prompt_ids))
+            token_ids.extend(answer_ids)
+            labels.extend(answer_ids)
+            token_ids.append(eos_id)
+            labels.append(eos_id)
+            examples += 1
 
     if examples == 0:
         raise ValueError(
