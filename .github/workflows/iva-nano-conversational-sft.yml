@@ -70,6 +70,29 @@ jobs:
             --output data/raw/approved/iva_synthetic_batch02.txt \
             --expected-dialogues 20004
 
+      - name: Validate converted dialogue pairs before training
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import re
+          from pathlib import Path
+          path = Path("data/raw/approved/iva_synthetic_batch02.txt")
+          text = path.read_text(encoding="utf-8")
+          pattern = re.compile(
+              r"(?m)^\\s*### Пользователь:\\s*\\r?\\n(.*?)"
+              r"^\\s*### IVA:\\s*\\r?\\n(.*?)"
+              r"(?=^\\s*### Пользователь:|\\Z)",
+              re.DOTALL,
+          )
+          pairs = [(u.strip(), a.strip()) for u, a in pattern.findall(text)]
+          pairs = [(u, a) for u, a in pairs if u and a]
+          print(f"Validated parsed dialogue pairs: {len(pairs):,}")
+          if len(pairs) < 20004:
+              raise SystemExit(f"Expected at least 20,004 pairs, found {len(pairs):,}")
+          print("Sample user:", pairs[0][0][:300])
+          print("Sample IVA:", pairs[0][1][:300])
+          PY
+
       - name: Record original-data provenance and SFT approval
         run: |
           python - <<'PY'
