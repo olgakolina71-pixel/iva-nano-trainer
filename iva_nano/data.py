@@ -1,5 +1,4 @@
 import json
-import json
 import re
 from pathlib import Path
 
@@ -11,7 +10,6 @@ from torch.utils.data import Dataset
 def parse_sft_pairs(text: str):
     """Parse sequential user/IVA turns without a DOTALL regex."""
     pairs = []
-    state = "user"
     user_lines = []
     assistant_lines = []
     current = None
