@@ -13,7 +13,7 @@ class PrepareSFTTests(unittest.TestCase):
             source_root = root / "data" / "raw" / "hf"
             source_root.mkdir(parents=True)
             source = source_root / "dialogues.txt"
-            source.write_text("### Пользователь:\nПривет\\n### IVA:\\nЗдравствуйте\\n", encoding="utf-8")
+            source.write_text("### Пользователь:\nПривет\n### IVA:\nЗдравствуйте\n", encoding="utf-8")
             manifest = root / "hf_manifest.json"
             manifest.write_text(json.dumps({"datasets": [{
                 "id": "dialogues",
@@ -32,7 +32,7 @@ class PrepareSFTTests(unittest.TestCase):
             source_root = root / "data" / "raw" / "hf"
             source_root.mkdir(parents=True)
             source = source_root / "dialogues.txt"
-            source.write_text("### Пользователь:\\nПривет\\n### IVA:\\nЗдравствуйте\\n", encoding="utf-8")
+            source.write_text("### Пользователь:\nПривет\n### IVA:\nЗдравствуйте\n", encoding="utf-8")
             manifest = root / "hf_manifest.json"
             manifest.write_text(json.dumps({"datasets": [{
                 "id": "dialogues",
@@ -67,7 +67,7 @@ class SFTUnknownTokenTests(unittest.TestCase):
     def test_unknown_tokens_are_masked_not_entire_dialogue_dropped(self):
         from iva_nano.data import encode_training_texts
 
-        source = "### Пользователь:\\nПривет🙂\\n### IVA:\\nОтвет🙂\\n"
+        source = "### Пользователь:\nПривет🙂\n### IVA:\nОтвет🙂\n"
         token_ids, labels = encode_training_texts(
             [source], FakeTokenizer(), assistant_only=True
         )
@@ -83,7 +83,7 @@ class SFTUnknownTokenTests(unittest.TestCase):
             def encode(self, text, out_type=int):
                 return [20, 21] if text.startswith("### Пользователь:") else [30, 31]
 
-        source = "### Пользователь:\\nПривет\\n### IVA:\\nОтвет\\n"
+        source = "### Пользователь:\nПривет\n### IVA:\nОтвет\n"
         token_ids, labels = encode_training_texts(
             [source], KnownTokenizer(), assistant_only=True
         )
