@@ -98,6 +98,7 @@ def generate(
         [ids[-model.context_length:]], dtype=torch.long, device=device
     )
     generated = []
+    first_token_id = None
     stop_reason = "max_new_tokens"
     model.eval()
 
@@ -112,6 +113,8 @@ def generate(
             no_repeat_ngram_size=no_repeat_ngram_size,
         )
         token_id = int(next_id.item())
+        if first_token_id is None:
+            first_token_id = token_id
         if token_id == eos_id:
             stop_reason = "eos"
             break
@@ -131,6 +134,7 @@ def generate(
         stats.update({
             "eos_id": int(eos_id),
             "generated_tokens": len(generated),
+            "first_token_id": first_token_id,
             "stop_reason": stop_reason,
             "max_new_tokens": int(max_new_tokens),
             "temperature": float(temperature),
