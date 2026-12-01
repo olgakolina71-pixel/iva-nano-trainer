@@ -1,4 +1,5 @@
 import json
+import json
 import re
 from pathlib import Path
 
@@ -7,13 +8,32 @@ import torch
 from torch.utils.data import Dataset
 
 
-# Parse markers at line starts, while allowing blank lines within user/assistant text.
-SFT_TURN = re.compile(
-    r"(?m)^[ \t]*### Пользователь:[ \t]*\r?\n(.*?)"
-    r"^[ \t]*### IVA:[ \t]*\r?\n(.*?)"
-    r"(?=^[ \t]*### Пользователь:|\Z)",
-    re.DOTALL,
-)
+def parse_sft_pairs(text: str):
+    """Parse sequential user/IVA turns without a DOTALL regex."""
+    pairs = []
+    state = "user"
+    user_lines = []
+    assistant_lines = []
+    current = None
+
+    for line in text.splitlines():
+        marker = line.strip()
+        if marker == "### Пользователь:":
+            if current == "assistant" and user_lines and assistant_lines:
+                pairs.append(("\n".join(user_lines).strip(), "\n".join(assistant_lines).strip()))
+            current = "user"
+            user_lines = []
+            assistant_lines = []
+        elif marker == "### IVA:" and current == "user":
+            current = "assistant"
+        elif current == "user":
+            user_lines.append(line)
+        elif current == "assistant":
+            assistant_lines.append(line)
+
+    if current == "assistant" and user_lines and assistant_lines:
+        pairs.append(("\n".join(user_lines).strip(), "\n".join(assistant_lines).strip()))
+    return [(user, answer) for user, answer in pairs if user and answer]
 
 
 
@@ -113,11 +133,8 @@ def encode_training_texts(texts, tokenizer, assistant_only=False):
 
     examples = 0
     for source_text in texts:
-        # Parse pairs over the full text; blank lines are valid inside either
-        # side of a conversation and must not be treated as record boundaries.
-        for match in SFT_TURN.finditer(source_text):
-            user_text = match.group(1).strip()
-            assistant_text = match.group(2).strip()
+        # Parse pairs over the full text; blank lines are valid inside either side.
+        for user_text, assistant_text in parse_sft_pairs(source_text):
             if not user_text or not assistant_text:
                 continue
             prompt = f"### Пользователь:\n{user_text}\n### IVA:\n"
