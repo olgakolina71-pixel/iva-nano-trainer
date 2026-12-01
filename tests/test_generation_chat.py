@@ -110,7 +110,7 @@ class GenerationTests(unittest.TestCase):
         self.assertEqual(labels[prompt_length:-1], token_ids[prompt_length:-1])
         self.assertEqual(labels[-1], tokenizer.eos_id())
 
-    def test_sft_skips_examples_that_would_train_unknown_tokens(self):
+    def test_sft_masks_unknown_tokens_without_dropping_the_dialogue(self):
         class UnknownTokenizer(FakeTokenizer):
             def unk_id(self):
                 return 999
@@ -119,15 +119,14 @@ class GenerationTests(unittest.TestCase):
                 return [999 if char == "§" else ord(char) for char in text]
 
         text = (
-            "### Пользователь:\nВопрос\n### IVA:\nОтвет без неизвестных токенов"
-            "\n\n"
-            "### Пользователь:\nВопрос со знаком §\n### IVA:\nОтвет со знаком §"
+            "### Пользователь:\nВопрос со знаком §\n### IVA:\n"
+            "Ответ со знаком § и обычный текст"
         )
         token_ids, labels = encode_training_texts(
             [text], UnknownTokenizer(), assistant_only=True
         )
-        self.assertNotIn(999, token_ids)
-        self.assertNotIn(999, labels)
+        self.assertIn(999, token_ids)  # retained as context
+        self.assertNotIn(999, labels)  # never a training target
         self.assertGreater(len(token_ids), 0)
 
     def test_chat_prompt_keeps_system_and_latest_user_turn(self):
