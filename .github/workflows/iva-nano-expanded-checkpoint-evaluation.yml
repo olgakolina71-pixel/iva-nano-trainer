@@ -1,0 +1,124 @@
+name: IVA Nano — expanded checkpoint evaluation
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_run_id:
+        description: "Pretraining run containing the base checkpoint and tokenizer"
+        required: true
+        default: "46484583470"
+        type: string
+      base_artifact_name:
+        description: "Base checkpoint artifact name"
+        required: true
+        default: "iva-nano-speaking-pretrain-1"
+        type: string
+      sft_run_id:
+        description: "SFT run containing the LoRA adapter"
+        required: true
+        default: "46693906681"
+        type: string
+      sft_artifact_name:
+        description: "LoRA adapter artifact name"
+        required: true
+        default: "iva-nano-conversational-sft-4"
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: iva-nano-expanded-checkpoint-evaluation
+  cancel-in-progress: false
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install inference dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Download matching base checkpoint and tokenizer
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.base_artifact_name }}
+          run-id: ${{ inputs.base_run_id }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          path: base
+
+      - name: Download the selected SFT adapter
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.sft_artifact_name }}
+          run-id: ${{ inputs.sft_run_id }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          path: sft
+
+      - name: Verify all matching inference files
+        run: |
+          set -euo pipefail
+          test -s base/checkpoints/artifacts/iva_nano_40m_checkpoint.pt
+          test -s base/checkpoints/iva_tokenizer.model
+          test -s sft/checkpoints/iva-nano-conversational-lora/adapter_config.json
+          test -s sft/checkpoints/iva-nano-conversational-lora/adapter_model.safetensors
+          echo "Base checkpoint, tokenizer and LoRA adapter are present."
+
+      - name: Run expanded base-versus-LoRA generation suite
+        env:
+          OMP_NUM_THREADS: "2"
+          MKL_NUM_THREADS: "2"
+        run: |
+          set -euo pipefail
+          python evaluate_checkpoint.py \
+            --checkpoint base/checkpoints/artifacts/iva_nano_40m_checkpoint.pt \
+            --tokenizer base/checkpoints/iva_tokenizer.model \
+            --adapter sft/checkpoints/iva-nano-conversational-lora \
+            --max-new-tokens 64 \
+            --output reports/expanded-checkpoint-evaluation.json \
+            2>&1 | tee reports/expanded-checkpoint-evaluation.log
+
+      - name: Publish readable evaluation summary
+        if: always()
+        run: |
+          {
+            echo "## IVA Nano — expanded checkpoint evaluation"
+            echo
+            if [ -f reports/expanded-checkpoint-evaluation.json ]; then
+              python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("reports/expanded-checkpoint-evaluation.json").read_text())
+          for name, result in report["models"].items():
+              print(f"### {name.upper()}")
+              print()
+              for key, value in result["summary"].items():
+                  print(f"- **{key}**: {value}")
+              print()
+          PY
+            fi
+            if [ -f reports/expanded-checkpoint-evaluation.log ]; then
+              tail -n 80 reports/expanded-checkpoint-evaluation.log
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload expanded evaluation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iva-nano-expanded-evaluation-${{ github.run_number }}
+          path: reports/expanded-checkpoint-evaluation.*
+          retention-days: 30
+          if-no-files-found: warn
