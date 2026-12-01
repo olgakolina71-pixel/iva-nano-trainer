@@ -62,7 +62,7 @@ def main():
 
     results = []
     for prompt in PROMPTS:
-        formatted = f"### Пользователь:\\n{prompt}\\n### IVA:\\n"
+        formatted = f"### Пользователь:\n{prompt}\n### IVA:\n"
         stats = {}
         answer = generate(
             model, tokenizer, formatted, device,
