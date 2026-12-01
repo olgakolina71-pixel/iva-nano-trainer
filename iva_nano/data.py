@@ -9,9 +9,9 @@ from torch.utils.data import Dataset
 
 # Parse markers at line starts, while allowing blank lines within user/assistant text.
 SFT_TURN = re.compile(
-    r"(?m)^[ \\t]*### Пользователь:[ \\t]*\\r?\\n(.*?)"
-    r"^[ \\t]*### IVA:[ \\t]*\\r?\\n(.*?)"
-    r"(?=^[ \\t]*### Пользователь:|\\Z)",
+    r"(?m)^[ \t]*### Пользователь:[ \t]*\r?\n(.*?)"
+    r"^[ \t]*### IVA:[ \t]*\r?\n(.*?)"
+    r"(?=^[ \t]*### Пользователь:|\Z)",
     re.DOTALL,
 )
 
