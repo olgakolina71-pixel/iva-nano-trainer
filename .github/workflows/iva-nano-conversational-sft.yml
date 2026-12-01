@@ -6,12 +6,12 @@ on:
       base_run_id:
         description: "Run ID of the completed pretraining workflow"
         required: true
-        default: "44093760271"
+        default: "46484583470"
         type: string
       base_artifact_name:
         description: "Checkpoint artifact name from that run"
         required: true
-        default: "iva-nano-first-training-checkpoint"
+        default: "iva-nano-speaking-pretrain-1"
         type: string
       steps:
         description: "LoRA SFT optimizer steps (1000 recommended; maximum 2000)"
@@ -140,6 +140,7 @@ jobs:
       - name: Test unseen prompts with the actual LoRA model
         if: always() && hashFiles('checkpoints/iva-nano-conversational-lora/adapter_config.json') != ''
         run: |
+          set -euo pipefail
           python test_generalization.py \
             --checkpoint base/checkpoints/artifacts/iva_nano_40m_checkpoint.pt \
             --tokenizer base/checkpoints/iva_tokenizer.model \
