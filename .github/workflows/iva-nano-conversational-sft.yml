@@ -79,13 +79,13 @@ jobs:
           path = Path("data/raw/approved/iva_synthetic_batch02.txt")
           text = path.read_text(encoding="utf-8")
           pattern = re.compile(
-              r"(?m)^[ \\t]*### Пользователь:[ \\t]*\\r?\\n(.*?)"
-              r"^[ \\t]*### IVA:[ \\t]*\\r?\\n(.*?)"
-              r"(?=^[ \\t]*### Пользователь:|\\Z)",
+              r"(?m)^[ \t]*### Пользователь:[ \t]*\r?\n(.*?)"
+              r"^[ \t]*### IVA:[ \t]*\r?\n(.*?)"
+              r"(?=^[ \t]*### Пользователь:|\Z)",
               re.DOTALL,
           )
           # Regression check using the exact format emitted by the converter.
-          smoke = "### Пользователь:\\nПривет\\n### IVA:\\nЗдравствуйте.\\n\\n"
+          smoke = "### Пользователь:\nПривет\n### IVA:\nЗдравствуйте.\n\n"
           if len(pattern.findall(smoke)) != 1:
               raise SystemExit("SFT parser smoke test failed: expected one pair")
           pairs = [(u.strip(), a.strip()) for u, a in pattern.findall(text)]
