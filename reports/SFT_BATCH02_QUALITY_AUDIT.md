@@ -85,6 +85,14 @@ The repository's SFT curriculum document describes a different target protocol f
 
 The merged SFT workflow includes an explicit `approve_dataset` boolean gate (default `false`). The correction branch in this follow-up updates the converter's expected dialogue count to the current 20,004-record source. The approval gate prevents accidental dispatch, but it does not certify dataset quality.
 
+### Additional SFT source review — current repository snapshot
+
+**Original IVA v1 (191 pairs):** a fresh parser pass confirms 191 non-empty user/IVA pairs, 191 distinct prompts and 191 distinct answer texts. Eighty prompts are math-related by a broad keyword scan. The file is a useful small seed for curation, but the README correctly marks it as a human-review draft. It is not large enough to train a conversational model by itself, and arithmetic explanations still need a dedicated correctness review before approval.
+
+**Kukunechka Russian everyday dialogues (20 pairs):** all 20 records parse, with 20 distinct prompts and 20 distinct answers. The sample is readable and contains cautious responses for questions that depend on local shop, menu, route or product information. However, several answers speak as if IVA were physically acting in the scene (for example, handing over fare, bringing a menu, or checking with a kitchen). Keep this source quarantined unless those records are explicitly reframed as role-play or rewritten so IVA does not claim actions it cannot perform. The source is declared CC BY 4.0 in the prior provenance review; attribution must be retained if any derivatives are used.
+
+Neither source is approved for training by this audit. Preserve both originals unchanged; create a separately reviewed derivative only after relevance, correctness, safety, provenance and split checks.
+
 ## 5. Recommendation
 
 **Do not run SFT on batch02 as-is.** The dataset is syntactically clean but heavily templated and contains malformed prompts and placeholder tool results.
