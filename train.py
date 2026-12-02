@@ -184,7 +184,12 @@ def main():
             "Use --additional-steps to train for more steps."
         )
     schedule_cfg = dict(train_cfg)
-    schedule_cfg["max_steps"] = total_steps
+    # Each bounded GitHub Actions batch gets its own short warmup and decay.
+    # Do not let the 2,000-step default warmup consume nearly the whole 2,250-step run.
+    schedule_cfg["max_steps"] = configured_steps
+    schedule_cfg["warmup_steps"] = min(
+        max(1, configured_steps // 10), max(1, configured_steps - 1)
+    )
 
     print(f"Parameters: {model.parameter_count():,}")
     print(f"Device: {device}")
@@ -201,6 +206,9 @@ def main():
     model.train()
     optimizer.zero_grad(set_to_none=True)
     step = start_step
+    tokens_per_optimizer_step = (
+        batch_size * accumulation * int(config["model"]["context_length"])
+    )
     metrics = {
         "model_id": model_id,
         "parameter_count": model.parameter_count(),
@@ -208,6 +216,8 @@ def main():
         "start_step": start_step,
         "target_steps": total_steps,
         "corpus_tokens": token_count,
+        "tokens_per_optimizer_step": tokens_per_optimizer_step,
+        "estimated_training_tokens_this_run": configured_steps * tokens_per_optimizer_step,
         "train_loss": [],
         "validation_loss": [],
     }
@@ -216,7 +226,7 @@ def main():
         for batch_index, (x, y) in enumerate(loader):
             window_start = (batch_index // accumulation) * accumulation
             window_size = min(accumulation, len(loader) - window_start)
-            lr = learning_rate_at_step(step, schedule_cfg) if not args.smoke_test else float(train_cfg["learning_rate"])
+            lr = learning_rate_at_step(step - start_step, schedule_cfg) if not args.smoke_test else float(train_cfg["learning_rate"])
             for group in optimizer.param_groups:
                 group["lr"] = lr
             x, y = x.to(device), y.to(device)
