@@ -1,6 +1,6 @@
 # IVA Nano SFT batch02 — quality audit
 
-**Scope:** `data/sft/batch02/part01.jsonl` … `part20.jsonl`  
+**Scope:** current `data/sft/batch02/part01.jsonl` … `part21.jsonl`; detailed duplicate metrics below are from the original parts 01–20.  
 **Branch:** `main` at audit time  
 **Result:** structurally valid JSONL, but **not suitable for training as-is**.
 
@@ -8,15 +8,15 @@
 
 | Check | Result |
 |---|---:|
-| Parts inspected | 20 / 20 |
-| Dialogues | 20,000 |
+| Parts in current source | 21 |
+| Dialogues in current source | 20,004 |
 | JSON parse errors | 0 |
 | Empty/missing message content | 0 |
 | Unsupported message roles | 0 |
-| Assistant turns (user/tool → assistant pairs) | 28,000 |
+| Assistant turns (user/tool → assistant pairs) | 28,004 |
 | Role sequences | 12,000 `user → assistant`; 5,000 `user → assistant → user → assistant`; 3,000 `user → assistant → tool → assistant` |
 
-All 20 parts contain 1,000 parseable records. Structural validity does not imply conversational quality.
+Parts 01–20 contain 1,000 records each. Part21 adds four parseable records (three basic identity examples and one arithmetic example). The exact-duplicate and category metrics in sections 2–3 were calculated on parts 01–20; part21 has not been folded into those aggregate counts. Structural validity does not imply conversational quality.
 
 ## 2. Dataset composition
 
@@ -79,16 +79,11 @@ The current `.github/workflows/iva-nano-conversational-sft.yml` points its conve
 
 The legacy v1 file contains **191** user/IVA pairs. A simple exact-text scan found 191 distinct prompts and 191 distinct answers, with no exact repeated prompt or answer texts. This does not prove every pair is excellent, but it is a much smaller, more varied seed set than batch02. Its README explicitly describes it as a human-review draft, not automatically approved data.
 
-There is also a concrete workflow count mismatch:
-- batch02 manifest: **20,000** additional dialogues;
-- all 20 JSONL parts: **20,000** records;
-- workflow converter argument: `--expected-dialogues 20004`.
-
-On a cache miss, the converter's strict count check will reject the current 20,000 records because it expects 20,004. A cache hit may mask this mismatch, so a successful old run does not prove a clean run from the current repository state will work.
+The current batch02 directory contains **20,004 records** across 21 files: parts 01–20 contain 20,000 records, and part21 adds four. The converter now expects exactly 20,004 records on a cache miss. The downstream SFT validator checks assistant-response pairs rather than source dialogues; because many dialogues are multi-turn, the pair count is larger than the record count.
 
 The repository's SFT curriculum document describes a different target protocol for tool observations (`<tool_result ...>`), while batch02 records use role=`tool` and the converter rewrites tool results into a synthetic user prompt. This difference needs to be reconciled with the actual inference parser before any tool-use SFT is approved.
 
-The audit PR also adds an explicit `approve_dataset` boolean gate to the SFT workflow (default `false`) and corrects the converter's expected dialogue count from 20,004 to 20,000. This prevents accidental SFT dispatch without an explicit approval and removes the clean-run count mismatch. The gate is on the PR branch only until that PR is merged.
+The merged SFT workflow includes an explicit `approve_dataset` boolean gate (default `false`). The correction branch in this follow-up updates the converter's expected dialogue count to the current 20,004-record source. The approval gate prevents accidental dispatch, but it does not certify dataset quality.
 
 ## 5. Recommendation
 
@@ -107,4 +102,4 @@ Recommended remediation order:
 
 ## 6. Important limitation
 
-This audit is a full structural and exact-duplicate scan of all 20,000 batch02 records, plus targeted pattern checks and manual spot-checks. It is **not** a full human semantic review of every dialogue. No training data was changed, no examples were deleted, and no training run was started.
+The original full structural and exact-duplicate scan covered parts 01–20 (20,000 records), plus targeted pattern checks and manual spot-checks. The four additional records in part21 were structurally inspected, but the exact-duplicate aggregates have not yet been recomputed across part21. It is **not** a full human semantic review of every dialogue. No training data was changed, no examples were deleted, and no training run was started.
