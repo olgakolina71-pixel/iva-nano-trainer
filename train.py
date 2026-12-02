@@ -176,6 +176,13 @@ def main():
             optimizer.load_state_dict(saved["optimizer"])
         print(f"Resumed {saved.get('model_id', 'unknown model')} at step {start_step:,}")
 
+    # Use a different deterministic shuffle for each resumed batch. Without this,
+    # every fresh Actions runner starts with the same seed and revisits the same
+    # first subset of token blocks instead of progressing through the corpus.
+    data_seed = seed + start_step
+    random.seed(data_seed)
+    torch.manual_seed(data_seed)
+
     configured_steps = 1 if args.smoke_test else int(train_cfg["max_steps"])
     total_steps = start_step + configured_steps if args.additional_steps else configured_steps
     if total_steps <= start_step:
@@ -216,6 +223,7 @@ def main():
         "start_step": start_step,
         "target_steps": total_steps,
         "corpus_tokens": token_count,
+        "data_shuffle_seed": data_seed,
         "tokens_per_optimizer_step": tokens_per_optimizer_step,
         "estimated_training_tokens_this_run": configured_steps * tokens_per_optimizer_step,
         "train_loss": [],
