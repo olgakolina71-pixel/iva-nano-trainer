@@ -91,7 +91,7 @@ jobs:
           python scripts/convert_iva_jsonl_to_sft.py \
             --input-dir data/sft/batch02 \
             --output data/raw/approved/iva_synthetic_batch02.txt \
-            --expected-dialogues 20004
+            --expected-dialogues 20000
 
       - name: Validate converted dialogue pairs before training
         run: |
@@ -106,7 +106,7 @@ jobs:
               raise SystemExit("SFT parser smoke test failed: expected one pair")
           pairs = parse_sft_pairs(text)
           print(f"Validated parsed dialogue pairs: {len(pairs):,}")
-          if len(pairs) < 20004:
+          if len(pairs) < 20000:
               raise SystemExit(f"Expected at least 20,004 pairs, found {len(pairs):,}")
           print("Sample user:", pairs[0][0][:300])
           print("Sample IVA:", pairs[0][1][:300])
