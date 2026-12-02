@@ -88,6 +88,8 @@ On a cache miss, the converter's strict count check will reject the current 20,0
 
 The repository's SFT curriculum document describes a different target protocol for tool observations (`<tool_result ...>`), while batch02 records use role=`tool` and the converter rewrites tool results into a synthetic user prompt. This difference needs to be reconciled with the actual inference parser before any tool-use SFT is approved.
 
+The audit PR also adds an explicit `approve_dataset` boolean gate to the SFT workflow (default `false`) and corrects the converter's expected dialogue count from 20,004 to 20,000. This prevents accidental SFT dispatch without an explicit approval and removes the clean-run count mismatch. The gate is on the PR branch only until that PR is merged.
+
 ## 5. Recommendation
 
 **Do not run SFT on batch02 as-is.** The dataset is syntactically clean but heavily templated and contains malformed prompts and placeholder tool results.
