@@ -46,10 +46,10 @@ jobs:
 
       - name: Require explicit dataset approval
         env:
-          APPROVE_DATASET: \${{ inputs.approve_dataset }}
+          APPROVE_DATASET: ${{ inputs.approve_dataset }}
         run: |
           set -euo pipefail
-          if [ "\${APPROVE_DATASET}" != "true" ]; then
+          if [ "${APPROVE_DATASET}" != "true" ]; then
             echo "::error::SFT is blocked until approve_dataset=true."
             exit 1
           fi
@@ -62,10 +62,10 @@ jobs:
       - name: Download compatible base checkpoint
         uses: actions/download-artifact@v4
         with:
-          name: \${{ inputs.base_artifact_name }}
-          run-id: \${{ inputs.base_run_id }}
-          github-token: \${{ github.token }}
-          repository: \${{ github.repository }}
+          name: ${{ inputs.base_artifact_name }}
+          run-id: ${{ inputs.base_run_id }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
           path: base
 
       - name: Verify checkpoint and tokenizer
@@ -133,7 +133,7 @@ jobs:
 
       - name: Configure conservative LoRA SFT
         env:
-          IVA_STEPS: \${{ inputs.steps }}
+          IVA_STEPS: ${{ inputs.steps }}
         run: |
           python - <<'PY'
           import os
@@ -171,7 +171,7 @@ jobs:
             --data-dir data/raw/approved \
             --manifest data/openassistant_sft_manifest.json \
             --output-dir checkpoints/iva-nano-openassistant-lora \
-            --steps "\${{ inputs.steps }}" 2>&1 | tee reports/openassistant-sft.log
+            --steps "${{ inputs.steps }}" 2>&1 | tee reports/openassistant-sft.log
 
       - name: Evaluate adapter and enforce generation quality gate
         if: success() && hashFiles('checkpoints/iva-nano-openassistant-lora/adapter_config.json') != ''
@@ -213,7 +213,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: iva-nano-openassistant-sft-\${{ github.run_number }}
+          name: iva-nano-openassistant-sft-${{ github.run_number }}
           path: |
             checkpoints/iva-nano-openassistant-lora/
             reports/
