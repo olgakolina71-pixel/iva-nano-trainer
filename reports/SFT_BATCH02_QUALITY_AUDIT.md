@@ -73,20 +73,36 @@ These examples should not be used as positive demonstrations of a completed tool
 
 Manual spot-checking shows some answers append unrelated advice from another task domain (for example, a game-level question followed by advice about table sorting or catalog identifiers). This is consistent with the low response diversity and template-mixing findings. The exact number of affected examples was **not** measured by an automated semantic classifier; do not treat this as a counted total.
 
-## 4. Recommendation
+## 4. SFT workflow and legacy dataset findings
+
+The current `.github/workflows/iva-nano-conversational-sft.yml` points its converter at **batch02 only**. The old `data/sft/iva_original_dialogues_v1.txt` file is not included in that workflow's training input.
+
+The legacy v1 file contains **191** user/IVA pairs. A simple exact-text scan found 191 distinct prompts and 191 distinct answers, with no exact repeated prompt or answer texts. This does not prove every pair is excellent, but it is a much smaller, more varied seed set than batch02. Its README explicitly describes it as a human-review draft, not automatically approved data.
+
+There is also a concrete workflow count mismatch:
+- batch02 manifest: **20,000** additional dialogues;
+- all 20 JSONL parts: **20,000** records;
+- workflow converter argument: `--expected-dialogues 20004`.
+
+On a cache miss, the converter's strict count check will reject the current 20,000 records because it expects 20,004. A cache hit may mask this mismatch, so a successful old run does not prove a clean run from the current repository state will work.
+
+The repository's SFT curriculum document describes a different target protocol for tool observations (`<tool_result ...>`), while batch02 records use role=`tool` and the converter rewrites tool results into a synthetic user prompt. This difference needs to be reconciled with the actual inference parser before any tool-use SFT is approved.
+
+## 5. Recommendation
 
 **Do not run SFT on batch02 as-is.** The dataset is syntactically clean but heavily templated and contains malformed prompts and placeholder tool results.
 
 Recommended remediation order:
 
-1. Quarantine the current batch02 from the SFT input; preserve the original files unchanged for traceability.
-2. Audit batch01 and the exact combined SFT input as well, so the next training run cannot silently include the same defects from another source.
+1. Keep batch02 quarantined from SFT; preserve original files unchanged for traceability.
+2. Use the 191-pair v1 file as a small seed/reference set for human curation, not as a claim that the SFT corpus is complete.
 3. Rebuild or curate examples by task family. Each user request must have a relevant answer; remove unrelated appended sentences.
 4. Rewrite malformed Russian prompts.
 5. Replace placeholder tool outputs with consistent, concrete examples, or exclude tool-call records until IVA's parser format is verified.
 6. Deduplicate near-identical prompt/answer pairs and balance categories.
-7. Run a deterministic validator plus a human spot-check before enabling SFT.
+7. Fix the workflow's expected-dialogue count and reconcile tool protocol/serialization.
+8. Run a deterministic validator plus a human spot-check before enabling SFT.
 
-## 5. Important limitation
+## 6. Important limitation
 
 This audit is a full structural and exact-duplicate scan of all 20,000 batch02 records, plus targeted pattern checks and manual spot-checks. It is **not** a full human semantic review of every dialogue. No training data was changed, no examples were deleted, and no training run was started.
