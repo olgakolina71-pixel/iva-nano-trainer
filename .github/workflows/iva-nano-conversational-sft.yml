@@ -198,6 +198,16 @@ jobs:
             --output-dir checkpoints/iva-nano-conversational-lora \
             --steps "${{ inputs.steps }}" 2>&1 | tee reports/conversational-sft.log
 
+      - name: Evaluate checkpoint and enforce generation quality gate
+        if: success() && hashFiles('checkpoints/iva-nano-conversational-lora/adapter_config.json') != ''
+        run: |
+          set -euo pipefail
+          python evaluate_checkpoint.py \
+            --checkpoint base/checkpoints/artifacts/iva_nano_40m_checkpoint.pt \
+            --tokenizer base/checkpoints/iva_tokenizer.model \
+            --adapter checkpoints/iva-nano-conversational-lora \
+            --output reports/expanded-checkpoint-evaluation.json 2>&1 | tee reports/expanded-evaluation.log
+
       - name: Test unseen prompts with the actual LoRA model
         if: always() && hashFiles('checkpoints/iva-nano-conversational-lora/adapter_config.json') != ''
         run: |
@@ -222,7 +232,12 @@ jobs:
               cat reports/conversational-generalization.json
             fi
             echo
+            if [ -f reports/expanded-checkpoint-evaluation.json ]; then
+              cat reports/expanded-checkpoint-evaluation.json
+            fi
+            echo
             if [ -f reports/conversational-sft.log ]; then tail -n 40 reports/conversational-sft.log; fi
+            if [ -f reports/expanded-evaluation.log ]; then tail -n 80 reports/expanded-evaluation.log; fi
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload adapter and reports
