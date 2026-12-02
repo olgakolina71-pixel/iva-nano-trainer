@@ -13,6 +13,11 @@ on:
         required: true
         default: "iva-nano-speaking-pretrain-1"
         type: string
+      approve_dataset:
+        description: "Explicitly approve the SFT dataset after quality review"
+        required: true
+        default: false
+        type: boolean
       steps:
         description: "LoRA SFT optimizer steps (1000 recommended; maximum 2000)"
         required: true
@@ -38,6 +43,16 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
+
+      - name: Require explicit approval before SFT
+        env:
+          APPROVE_DATASET: ${{ inputs.approve_dataset }}
+        run: |
+          set -euo pipefail
+          if [ "${APPROVE_DATASET}" != "true" ]; then
+            echo "::error::SFT is blocked. Review and approve the dataset before setting approve_dataset=true."
+            exit 1
+          fi
 
       - name: Install dependencies
         run: |
@@ -76,7 +91,7 @@ jobs:
           python scripts/convert_iva_jsonl_to_sft.py \
             --input-dir data/sft/batch02 \
             --output data/raw/approved/iva_synthetic_batch02.txt \
-            --expected-dialogues 20004
+            --expected-dialogues 20000
 
       - name: Validate converted dialogue pairs before training
         run: |
