@@ -95,11 +95,11 @@ def main():
                                 if pending_user is not None:
                                     raise SystemExit(f"{path}:{line_no}: tool result before assistant tool call")
                                 tool_name = str(message.get("name", "tool"))
-                                pending_user = f"[Результат инструмента {tool_name}]\\n{content}"
+                                pending_user = f"[Результат инструмента {tool_name}]\n{content}"
                             elif role == "assistant":
                                 if pending_user is None:
                                     raise SystemExit(f"{path}:{line_no}: assistant message without user/tool context")
-                                blocks.append(f"### Пользователь:\\n{pending_user}\\n### IVA:\\n{content}")
+                                blocks.append(f"### Пользователь:\n{pending_user}\n### IVA:\n{content}")
                                 pending_user = None
                             else:
                                 raise SystemExit(f"{path}:{line_no}: unsupported role {role!r}")
@@ -108,7 +108,7 @@ def main():
                         if not blocks:
                             raise SystemExit(f"{path}:{line_no}: no usable user-assistant pairs")
                         pairs += len(blocks)
-                        dst.write("\\n\\n".join(blocks) + "\\n\\n")
+                        dst.write("\n\n".join(blocks) + "\n\n")
                 if part_count != expected_records:
                     raise SystemExit(
                         f"{path}: manifest declares {expected_records} records, found {part_count}"
@@ -119,7 +119,7 @@ def main():
         if pairs < count:
             raise SystemExit("Unexpectedly low assistant-pair count")
         temporary_output.replace(output)
-    except Exception:
+    except BaseException:
         temporary_output.unlink(missing_ok=True)
         raise
 
