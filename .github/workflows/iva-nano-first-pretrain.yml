@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       steps:
-        description: "Additional optimizer steps for this training batch (1–2250)"
+        description: "Additional optimizer steps for this training batch (1–10000; 10k is the recommended batch)"
         required: true
-        default: "2250"
+        default: "10000"
         type: string
       checkpoint_run_id:
         description: "Previous IVA Nano training run ID to resume"
@@ -136,15 +136,15 @@ jobs:
           from pathlib import Path
           import yaml
           steps = int(os.environ["IVA_STEPS"])
-          if not 1 <= steps <= 2250:
-              raise SystemExit("steps must be between 1 and 2250 per batch")
+          if not 1 <= steps <= 10000:
+              raise SystemExit("steps must be between 1 and 10000 per batch")
           config = yaml.safe_load(Path("configs/iva_nano_40m.yaml").read_text(encoding="utf-8"))
           config["training"]["max_steps"] = steps
           config["training"]["batch_size"] = 1
           config["training"]["gradient_accumulation_steps"] = 1
           config["training"]["warmup_steps"] = min(2000, max(1, steps // 10))
-          config["training"]["eval_interval"] = 250
-          config["training"]["save_interval"] = 250
+          config["training"]["eval_interval"] = 1000
+          config["training"]["save_interval"] = 2500
           Path("/tmp/iva_nano_run.yaml").write_text(
               yaml.safe_dump(config, allow_unicode=True, sort_keys=False), encoding="utf-8"
           )
