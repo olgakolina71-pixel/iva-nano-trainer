@@ -1,0 +1,222 @@
+name: IVA Nano — OpenAssistant Russian conversational SFT
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_run_id:
+        description: "Completed pretraining workflow run ID containing the compatible 40M checkpoint"
+        required: true
+        default: "46484583470"
+        type: string
+      base_artifact_name:
+        description: "Checkpoint artifact name"
+        required: true
+        default: "iva-nano-speaking-pretrain-1"
+        type: string
+      approve_dataset:
+        description: "Approve use of filtered OpenAssistant community-reviewed Russian conversations"
+        required: true
+        default: false
+        type: boolean
+      steps:
+        description: "LoRA SFT optimizer steps (1000 recommended; maximum 2000)"
+        required: true
+        default: "1000"
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: iva-nano-openassistant-sft
+  cancel-in-progress: false
+
+jobs:
+  conversational-sft:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Require explicit dataset approval
+        env:
+          APPROVE_DATASET: ${{ inputs.approve_dataset }}
+        run: |
+          set -euo pipefail
+          if [ "${APPROVE_DATASET}" != "true" ]; then
+            echo "::error::SFT is blocked until approve_dataset=true."
+            exit 1
+          fi
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Download compatible base checkpoint
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.base_artifact_name }}
+          run-id: ${{ inputs.base_run_id }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          path: base
+
+      - name: Verify checkpoint and tokenizer
+        run: |
+          set -euo pipefail
+          test -s base/checkpoints/artifacts/iva_nano_40m_checkpoint.pt
+          test -s base/checkpoints/iva_tokenizer.model
+          mkdir -p reports data/raw/approved
+          python audit_tokenizer.py \
+            --tokenizer base/checkpoints/iva_tokenizer.model \
+            --output reports/base-tokenizer-audit.json
+
+      - name: Import Russian OpenAssistant conversations
+        run: |
+          set -euo pipefail
+          python scripts/import_openassistant_sft.py \
+            --output data/raw/approved/openassistant_ru_train.txt \
+            --report reports/openassistant-import-report.json
+
+      - name: Validate imported corpus and write provenance manifest
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          from iva_nano.data import parse_sft_pairs
+          corpus = Path("data/raw/approved/openassistant_ru_train.txt")
+          text = corpus.read_text(encoding="utf-8")
+          smoke = "### Пользователь:\nПривет\n### IVA:\nЗдравствуйте.\n\n"
+          if parse_sft_pairs(smoke) != [("Привет", "Здравствуйте.")]:
+              raise SystemExit("SFT parser smoke test failed")
+          pairs = parse_sft_pairs(text)
+          if len(pairs) < 1000:
+              raise SystemExit(f"Too few imported dialogue pairs: {len(pairs)}")
+          if any(not user.strip() or not answer.strip() for user, answer in pairs):
+              raise SystemExit("Empty prompt/answer found")
+          report = json.loads(Path("reports/openassistant-import-report.json").read_text())
+          manifest = {
+              "schema_version": 1,
+              "generated_by": "IVA Nano OpenAssistant SFT workflow",
+              "training_enabled": True,
+              "datasets": [{
+                  "id": "OpenAssistant-oasst2-oasst1-ru-reviewed",
+                  "path": str(corpus),
+                  "license": "Apache-2.0",
+                  "attribution": "OpenAssistant/oasst2 and OpenAssistant/oasst1 contributors",
+                  "source_url": "https://huggingface.co/datasets/OpenAssistant/oasst2 ; https://huggingface.co/datasets/OpenAssistant/oasst1",
+                  "use": "training",
+                  "rights_status": "reviewed_approved",
+                  "review_status": "community_reviewed_filtered",
+                  "filter_report": report
+              }]
+          }
+          Path("data/openassistant_sft_manifest.json").write_text(
+              json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+          )
+          digest = hashlib.sha256(corpus.read_bytes()).hexdigest()
+          print(json.dumps({
+              "dialogue_pairs": len(pairs),
+              "corpus_bytes": corpus.stat().st_size,
+              "corpus_sha256": digest,
+              "unique_conversations": report["combined_unique_conversations"]
+          }, ensure_ascii=False, indent=2))
+          PY
+
+      - name: Configure conservative LoRA SFT
+        env:
+          IVA_STEPS: ${{ inputs.steps }}
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import yaml
+          steps = int(os.environ["IVA_STEPS"])
+          if not 1 <= steps <= 2000:
+              raise SystemExit("steps must be between 1 and 2000")
+          cfg = yaml.safe_load(Path("configs/iva_nano_sft.yaml").read_text(encoding="utf-8"))
+          train = cfg["training"]
+          train["max_steps"] = steps
+          train["batch_size"] = 1
+          train["gradient_accumulation_steps"] = 1
+          train["learning_rate"] = 0.00001
+          train["min_learning_rate"] = 0.000001
+          train["warmup_steps"] = min(50, steps // 10)
+          train["device"] = "cpu"
+          train["num_workers"] = 0
+          Path("/tmp/iva_nano_openassistant_sft.yaml").write_text(
+              yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False), encoding="utf-8"
+          )
+          print(f"Configured {steps} LoRA SFT optimizer steps.")
+          PY
+
+      - name: Train LoRA on reviewed assistant responses
+        env:
+          OMP_NUM_THREADS: "2"
+          MKL_NUM_THREADS: "2"
+        run: |
+          set -euo pipefail
+          python train_lora.py \
+            --checkpoint base/checkpoints/artifacts/iva_nano_40m_checkpoint.pt \
+            --tokenizer base/checkpoints/iva_tokenizer.model \
+            --config /tmp/iva_nano_openassistant_sft.yaml \
+            --data-dir data/raw/approved \
+            --manifest data/openassistant_sft_manifest.json \
+            --output-dir checkpoints/iva-nano-openassistant-lora \
+            --steps "${{ inputs.steps }}" 2>&1 | tee reports/openassistant-sft.log
+
+      - name: Evaluate adapter and enforce generation quality gate
+        if: success() && hashFiles('checkpoints/iva-nano-openassistant-lora/adapter_config.json') != ''
+        run: |
+          set -euo pipefail
+          python evaluate_checkpoint.py \
+            --checkpoint base/checkpoints/artifacts/iva_nano_40m_checkpoint.pt \
+            --tokenizer base/checkpoints/iva_tokenizer.model \
+            --adapter checkpoints/iva-nano-openassistant-lora \
+            --output reports/openassistant-expanded-evaluation.json 2>&1 | tee reports/openassistant-evaluation.log
+
+      - name: Test unseen prompts with the actual LoRA model
+        if: always() && hashFiles('checkpoints/iva-nano-openassistant-lora/adapter_config.json') != ''
+        run: |
+          set -euo pipefail
+          python test_generalization.py \
+            --checkpoint base/checkpoints/artifacts/iva_nano_40m_checkpoint.pt \
+            --tokenizer base/checkpoints/iva_tokenizer.model \
+            --adapter checkpoints/iva-nano-openassistant-lora \
+            --output reports/openassistant-generalization.json 2>&1 | tee reports/openassistant-generalization.log
+
+      - name: Publish SFT report
+        if: always()
+        run: |
+          {
+            echo "## IVA Nano — OpenAssistant Russian SFT"
+            echo
+            if [ -f reports/openassistant-import-report.json ]; then cat reports/openassistant-import-report.json; fi
+            echo
+            if [ -f checkpoints/iva-nano-openassistant-lora/iva_lora_metadata.json ]; then cat checkpoints/iva-nano-openassistant-lora/iva_lora_metadata.json; fi
+            echo
+            if [ -f reports/openassistant-expanded-evaluation.json ]; then cat reports/openassistant-expanded-evaluation.json; fi
+            echo
+            if [ -f reports/openassistant-generalization.json ]; then cat reports/openassistant-generalization.json; fi
+            if [ -f reports/openassistant-sft.log ]; then tail -n 40 reports/openassistant-sft.log; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload adapter, corpus audit and reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iva-nano-openassistant-sft-${{ github.run_number }}
+          path: |
+            checkpoints/iva-nano-openassistant-lora/
+            reports/
+            data/openassistant_sft_manifest.json
+          retention-days: 30
+          if-no-files-found: warn
