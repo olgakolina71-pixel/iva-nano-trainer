@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import math
 import random
 from pathlib import Path
 
@@ -17,6 +18,19 @@ from iva_nano.data import (
 )
 from iva_nano.hf_compat import audit_sentencepiece_tokenizer, load_safetensors_checkpoint
 from iva_nano.experiment_tracking import start_experiment
+
+
+def learning_rate_at_step(step_index, cfg, total_steps):
+    """Linear warmup followed by cosine decay over the configured SFT run."""
+    base = float(cfg.get("learning_rate", 1e-5))
+    minimum = float(cfg.get("min_learning_rate", base))
+    warmup = min(int(cfg.get("warmup_steps", 0)), max(0, total_steps - 1))
+    if warmup > 0 and step_index < warmup:
+        return base * (step_index + 1) / warmup
+    if total_steps <= warmup:
+        return minimum
+    progress = min(1.0, max(0.0, (step_index - warmup) / (total_steps - warmup)))
+    return minimum + 0.5 * (base - minimum) * (1.0 + math.cos(math.pi * progress))
 
 
 def sha256_file(path):
@@ -143,12 +157,18 @@ def main():
     if steps < 1:
         parser.error("--steps must be positive")
     accumulation = max(1, int(train_cfg.get("gradient_accumulation_steps", 1)))
+    train_cfg["warmup_steps"] = min(
+        int(train_cfg.get("warmup_steps", 0)), max(0, steps // 10)
+    )
     max_grad_norm = float(train_cfg.get("max_grad_norm", 1.0))
     iterator = iter(loader)
     model.train()
     optimizer.zero_grad(set_to_none=True)
     metrics = []
     for step in range(1, steps + 1):
+        lr = learning_rate_at_step(step - 1, train_cfg, steps)
+        for group in optimizer.param_groups:
+            group["lr"] = lr
         losses = []
         for _ in range(accumulation):
             try:
@@ -166,11 +186,17 @@ def main():
         optimizer.zero_grad(set_to_none=True)
 
         if step == 1 or step % 25 == 0 or step == steps:
-            item = {"step": step, "train_loss": round(sum(losses) / len(losses), 6)}
+            item = {
+                "step": step,
+                "train_loss": round(sum(losses) / len(losses), 6),
+                "learning_rate": lr,
+            }
             print(json.dumps(item))
             metrics.append(item)
             if tracker:
-                tracker.log_metrics({"train/loss": item["train_loss"]}, step)
+                tracker.log_metrics(
+                    {"train/loss": item["train_loss"], "train/learning_rate": lr}, step
+                )
 
     validation_loss = evaluate(model, eval_loader, device)
     output_dir = Path(args.output_dir)
@@ -186,6 +212,12 @@ def main():
         "lora": {"rank": args.rank, "alpha": args.alpha, "dropout": args.dropout,
                  "target_modules": ["qkv", "proj", "net.0", "net.2"]},
         "optimizer_steps": steps,
+        "learning_rate_schedule": {
+            "type": "linear_warmup_cosine_decay",
+            "learning_rate": float(train_cfg.get("learning_rate", 1e-5)),
+            "min_learning_rate": float(train_cfg.get("min_learning_rate", 1e-5)),
+            "warmup_steps": int(train_cfg.get("warmup_steps", 0)),
+        },
         "supervised_tokens": supervised_tokens,
         "approved_dataset_ids": [entry.get("id") for entry in approved],
         "validation_loss": validation_loss,

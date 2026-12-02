@@ -204,8 +204,40 @@ def main():
     output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
 
     lora_summary = all_results["lora"]["summary"]
-    if lora_summary["non_empty"] == 0:
-        raise SystemExit("QUALITY GATE FAILED: LoRA produced no non-empty answers.")
+    total = max(1, int(lora_summary["total"]))
+    non_empty_ratio = lora_summary["non_empty"] / total
+    immediate_eos_ratio = lora_summary["immediate_eos"] / total
+    unique_ratio = (
+        lora_summary["unique_nonempty_answers"] / max(1, lora_summary["non_empty"])
+    )
+    quality = {
+        "non_empty_ratio": round(non_empty_ratio, 4),
+        "immediate_eos_ratio": round(immediate_eos_ratio, 4),
+        "unique_answer_ratio": round(unique_ratio, 4),
+        "mean_generated_tokens": lora_summary["mean_generated_tokens"],
+        "thresholds": {
+            "minimum_non_empty_ratio": 0.50,
+            "maximum_immediate_eos_ratio": 0.25,
+            "minimum_unique_answer_ratio": 0.50,
+            "minimum_mean_generated_tokens": 8.0,
+        },
+    }
+    report["quality_gate"] = quality
+    output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    failures = []
+    if non_empty_ratio < 0.50:
+        failures.append("fewer than 50% of prompts produced a non-empty answer")
+    if immediate_eos_ratio > 0.25:
+        failures.append("more than 25% of prompts stopped immediately at EOS")
+    if unique_ratio < 0.50:
+        failures.append("fewer than 50% of non-empty answers were unique")
+    if lora_summary["mean_generated_tokens"] < 8.0:
+        failures.append("mean generated length was below 8 tokens")
+    if failures:
+        print("QUALITY_GATE " + json.dumps(quality, ensure_ascii=False), flush=True)
+        raise SystemExit("QUALITY GATE FAILED: " + "; ".join(failures))
+    print("QUALITY_GATE " + json.dumps(quality, ensure_ascii=False), flush=True)
     print("EVALUATION_REPORT " + str(output), flush=True)
 
 
